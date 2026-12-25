@@ -139,7 +139,7 @@ class SynologyTaskButton(CoordinatorEntity[SynologyTasksCoordinator], ButtonEnti
                 NOTIFICATION_TITLE,
                 notification_id=notification_id,
             )
-            await self.coordinator.async_request_refresh()
+            await self.coordinator.async_notify_task_triggered()
         except SynologyTaskRunError as err:
             error_msg = str(err) or getattr(
                 err.__cause__, "message", str(err.__cause__)

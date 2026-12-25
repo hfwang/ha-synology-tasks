@@ -3,7 +3,7 @@
 from typing import Final
 
 DOMAIN: Final = "synology_tasks"
-PLATFORMS: Final = ["sensor", "button"]
+PLATFORMS: Final = ["sensor", "button", "binary_sensor"]
 
 # Configuration
 CONF_COORDINATOR = "coordinator"
@@ -20,6 +20,9 @@ API_VERSION_TASK_SCHEDULER = "3"
 API_METHOD_TASK_SCHEDULER = "list"
 API_METHOD_TASK_SCHEDULER_RUN = "run"
 API_VERSION_TASK_SCHEDULER_RUN = 2
+API_METHOD_TASK_SCHEDULER_HISTORY = "get_history_status_list"
+API_VERSION_TASK_SCHEDULER_HISTORY = 1
+API_HISTORY_BATCH_SIZE = 25
 API_ENTRY_REQUEST = "SYNO.Entry.Request"
 API_METHOD_ENTRY_REQUEST = "request"
 API_VERSION_ENTRY_REQUEST = "1"
@@ -32,10 +35,17 @@ ATTR_TASK_OWNER = "task_owner"
 ATTR_TASK_ENABLED = "task_enabled"
 ATTR_NEXT_RUN_TIME = "next_run_time"
 ATTR_CAN_RUN = "can_run"
+ATTR_IS_RUNNING = "is_running"
+ATTR_LAST_RUN_START = "last_run_start"
+ATTR_LAST_RUN_STOP = "last_run_stop"
+ATTR_LAST_RUN_DURATION = "last_run_duration"
+ATTR_LAST_EXIT_CODE = "last_exit_code"
+ATTR_LAST_EXIT_TYPE = "last_exit_type"
 
 # Entity key patterns
 KEY_STATUS = "status"
 KEY_RUN = "run_task"
+KEY_RUNNING = "running"
 
 # API Query Parameters
 API_SORT_BY_NAME = "name"
@@ -89,6 +99,7 @@ PROTOCOL_HTTP = "http"
 # Entity State Values
 STATE_ENABLED = "enabled"
 STATE_DISABLED = "disabled"
+EXIT_TYPE_RUNNING = "running"
 
 # Translation Keys
 TRANSLATION_KEY_TASK_STATUS = "task_status"
@@ -96,6 +107,8 @@ TRANSLATION_KEY_TASK_RUN = "task_run"
 
 # Default values
 DEFAULT_SCAN_INTERVAL = 60  # seconds
+ACTIVE_SCAN_INTERVAL = 5  # seconds
+FAST_POLL_GRACE_SECONDS = 30  # seconds
 
 # Notifications
 NOTIFICATION_TITLE = "Synology Tasks"

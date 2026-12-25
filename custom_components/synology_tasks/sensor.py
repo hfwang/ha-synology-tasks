@@ -16,6 +16,12 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import (
     ATTR_CAN_RUN,
+    ATTR_IS_RUNNING,
+    ATTR_LAST_EXIT_CODE,
+    ATTR_LAST_EXIT_TYPE,
+    ATTR_LAST_RUN_DURATION,
+    ATTR_LAST_RUN_START,
+    ATTR_LAST_RUN_STOP,
     ATTR_NEXT_RUN_TIME,
     ATTR_TASK_ENABLED,
     ATTR_TASK_ID,
@@ -129,6 +135,12 @@ class SynologyTaskSensor(CoordinatorEntity[SynologyTasksCoordinator], SensorEnti
             ATTR_TASK_ENABLED: task.enabled,
             ATTR_NEXT_RUN_TIME: task.next_run_time,
             ATTR_CAN_RUN: task.can_run,
+            ATTR_IS_RUNNING: task.is_running,
+            ATTR_LAST_RUN_START: task.last_run_start,
+            ATTR_LAST_RUN_STOP: task.last_run_stop,
+            ATTR_LAST_RUN_DURATION: task.last_run_duration,
+            ATTR_LAST_EXIT_CODE: task.last_exit_code,
+            ATTR_LAST_EXIT_TYPE: task.last_exit_type,
         }
 
     def _get_task(self) -> Task | None:

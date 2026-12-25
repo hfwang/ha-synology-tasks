@@ -13,10 +13,12 @@ from .const import (
     API_ENABLE_SYNO_TOKEN,
     API_ENTRY_REQUEST,
     API_ERROR_CODE_INVALID_SESSION,
+    API_HISTORY_BATCH_SIZE,
     API_LOGIN,
     API_METHOD_ENTRY_REQUEST,
     API_METHOD_LOGIN,
     API_METHOD_TASK_SCHEDULER,
+    API_METHOD_TASK_SCHEDULER_HISTORY,
     API_METHOD_TASK_SCHEDULER_RUN,
     API_SORT_BY_NAME,
     API_SORT_DIRECTION_ASC,
@@ -28,6 +30,7 @@ from .const import (
     API_VERSION_ENTRY_REQUEST,
     API_VERSION_LOGIN,
     API_VERSION_TASK_SCHEDULER,
+    API_VERSION_TASK_SCHEDULER_HISTORY,
     API_VERSION_TASK_SCHEDULER_RUN,
     API_WEBAPI_ENDPOINT,
     API_YES,
@@ -46,6 +49,7 @@ from .models import (
     SynologyResponse,
     SynologyTask,
     SynologyTaskData,
+    SynologyTaskHistory,
     Task,
 )
 
@@ -78,7 +82,15 @@ class SynologyDSM:
         self._synotoken = None
 
     async def get_tasks(self) -> list[Task]:
-        """Get list of tasks."""
+        """Get list of tasks along with their latest execution history."""
+        try:
+            return await self.hass.async_add_executor_job(self._sync_get_tasks)
+        except Exception as err:
+            _LOGGER.exception("Error getting tasks")
+            raise SynologyTaskRunError from err
+
+    def _sync_get_tasks(self) -> list[Task]:
+        """Fetch scheduled tasks and batch-fetch their latest run history."""
         params = {
             "api": API_TASK_SCHEDULER,
             "method": API_METHOD_TASK_SCHEDULER,
@@ -88,18 +100,65 @@ class SynologyDSM:
             "limit": API_TASK_LIMIT,
             "offset": API_TASK_OFFSET,
         }
-
-        try:
-            response = await self.hass.async_add_executor_job(
-                self._sync_request, params
-            )
-        except Exception as err:
-            _LOGGER.exception("Error getting tasks")
-            raise SynologyTaskRunError from err
-
+        response = self._sync_request(params)
         tasks_data: SynologyTaskData = response.get(DATA_KEY, {})
         tasks: list[SynologyTask] = tasks_data.get(DATA_TASKS_KEY, [])
-        return [Task.from_api(task) for task in tasks]
+        if not tasks:
+            return []
+
+        histories: dict[int, SynologyTaskHistory] = {}
+        try:
+            histories = self._sync_get_latest_histories(
+                [task["id"] for task in tasks]
+            )
+        except SynologyDSMAPIError:
+            _LOGGER.warning(
+                "Unable to fetch task run history from DSM; continuing without "
+                "running status"
+            )
+
+        return [Task.from_api(task, histories.get(task["id"])) for task in tasks]
+
+    def _sync_get_latest_histories(
+        self, task_ids: list[int]
+    ) -> dict[int, SynologyTaskHistory]:
+        """Batch-fetch the latest history status entry for each task ID."""
+        latest: dict[int, SynologyTaskHistory] = {}
+        for offset in range(0, len(task_ids), API_HISTORY_BATCH_SIZE):
+            batch = task_ids[offset : offset + API_HISTORY_BATCH_SIZE]
+            compound = json.dumps(
+                [
+                    {
+                        "api": API_TASK_SCHEDULER,
+                        "method": API_METHOD_TASK_SCHEDULER_HISTORY,
+                        "version": API_VERSION_TASK_SCHEDULER_HISTORY,
+                        "id": task_id,
+                    }
+                    for task_id in batch
+                ]
+            )
+            params = {
+                "api": API_ENTRY_REQUEST,
+                "method": API_METHOD_ENTRY_REQUEST,
+                "version": API_VERSION_ENTRY_REQUEST,
+                "stop_when_error": "false",
+                "mode": '"sequential"',
+                "compound": compound,
+            }
+            response = self._sync_request(params)
+            results = response.get(DATA_KEY, {}).get("result", [])
+            for task_id, item in zip(batch, results, strict=False):
+                if not item.get(DATA_SUCCESS_KEY, False):
+                    _LOGGER.debug(
+                        "DSM get_history_status_list failed for task_id=%s: %s",
+                        task_id,
+                        item.get(DATA_ERROR_KEY),
+                    )
+                    continue
+                entries = item.get(DATA_KEY)
+                if isinstance(entries, list) and entries:
+                    latest[task_id] = entries[0]
+        return latest
 
     async def run_task(self, task_id: int, real_owner: str) -> None:
         """Run a scheduled task by ID and owner via DSM compound API."""

@@ -72,6 +72,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             error_message = f"Synology task '{task_name}' not found"
             raise HomeAssistantError(error_message)
         await coordinator.api.run_task(task.id, task.real_owner)
+        await coordinator.async_notify_task_triggered()
 
     hass.services.async_register(
         DOMAIN,

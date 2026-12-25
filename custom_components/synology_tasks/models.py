@@ -1,7 +1,7 @@
 """Data models for the Synology Tasks integration."""
 
 from dataclasses import dataclass
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 
 class SynologyResponse(TypedDict):
@@ -34,6 +34,7 @@ class SynologyTask(TypedDict):
     id: int
     next_trigger_time: str
     owner: str
+    real_owner: NotRequired[str]
     type: str
 
 
@@ -51,18 +52,20 @@ class Task:
     name: str
     type: str
     owner: str
+    real_owner: str
     enabled: bool
     can_run: bool
     next_run_time: str
 
     @classmethod
-    def from_api(cls, data: SynologyTaskData) -> "Task":
+    def from_api(cls, data: SynologyTask) -> "Task":
         """Create Task from API response data."""
         return cls(
             id=data["id"],
             name=data["name"],
             type=data["type"],
             owner=data["owner"],
+            real_owner=data.get("real_owner") or data["owner"],
             enabled=data["enable"],
             can_run=data["can_run"],
             next_run_time=data["next_trigger_time"],

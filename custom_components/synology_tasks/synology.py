@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from typing import TYPE_CHECKING
 
@@ -10,12 +11,13 @@ from homeassistant.exceptions import HomeAssistantError
 
 from .const import (
     API_ENABLE_SYNO_TOKEN,
+    API_ENTRY_REQUEST,
     API_ERROR_CODE_INVALID_SESSION,
-    API_EVENT_SCHEDULER,
     API_LOGIN,
-    API_METHOD_EVENT_SCHEDULER,
+    API_METHOD_ENTRY_REQUEST,
     API_METHOD_LOGIN,
     API_METHOD_TASK_SCHEDULER,
+    API_METHOD_TASK_SCHEDULER_RUN,
     API_SORT_BY_NAME,
     API_SORT_DIRECTION_ASC,
     API_SYNO_TOKEN,
@@ -23,9 +25,10 @@ from .const import (
     API_TASK_OFFSET,
     API_TASK_SCHEDULER,
     API_UNKNOWN,
-    API_VERSION_EVENT_SCHEDULER,
+    API_VERSION_ENTRY_REQUEST,
     API_VERSION_LOGIN,
     API_VERSION_TASK_SCHEDULER,
+    API_VERSION_TASK_SCHEDULER_RUN,
     API_WEBAPI_ENDPOINT,
     API_YES,
     DATA_CODE_KEY,
@@ -37,7 +40,6 @@ from .const import (
     DATA_TASKS_KEY,
     PROTOCOL_HTTP,
     PROTOCOL_HTTPS,
-    SERVICE_DATA_TASK_NAME,
 )
 from .models import (
     SynologyAuthData,
@@ -99,34 +101,60 @@ class SynologyDSM:
         tasks: list[SynologyTask] = tasks_data.get(DATA_TASKS_KEY, [])
         return [Task.from_api(task) for task in tasks]
 
-    async def run_task(self, task_name: str) -> None:
-        """Run a task by name."""
+    async def run_task(self, task_id: int, real_owner: str) -> None:
+        """Run a scheduled task by ID and owner via DSM compound API."""
+        compound = json.dumps(
+            [
+                {
+                    "api": API_TASK_SCHEDULER,
+                    "method": API_METHOD_TASK_SCHEDULER_RUN,
+                    "version": API_VERSION_TASK_SCHEDULER_RUN,
+                    "tasks": [{"id": task_id, "real_owner": real_owner}],
+                }
+            ]
+        )
         params = {
-            "api": API_EVENT_SCHEDULER,
-            "method": API_METHOD_EVENT_SCHEDULER,
-            "version": API_VERSION_EVENT_SCHEDULER,
-            SERVICE_DATA_TASK_NAME: task_name,
+            "api": API_ENTRY_REQUEST,
+            "method": API_METHOD_ENTRY_REQUEST,
+            "version": API_VERSION_ENTRY_REQUEST,
+            "stop_when_error": "false",
+            "mode": '"sequential"',
+            "compound": compound,
         }
 
         _LOGGER.debug(
-            "Running task via DSM API: task_name=%s, api=%s, method=%s",
-            task_name,
-            API_EVENT_SCHEDULER,
-            API_METHOD_EVENT_SCHEDULER,
+            "Running task via DSM compound API: task_id=%s, real_owner=%s",
+            task_id,
+            real_owner,
         )
 
         try:
             response = await self.hass.async_add_executor_job(
                 self._sync_request, params
             )
+            self._check_compound_response(response)
             _LOGGER.debug(
-                "DSM run_task response for '%s': success=%s",
-                task_name,
+                "DSM run_task response for task_id=%s: success=%s",
+                task_id,
                 response.get(DATA_SUCCESS_KEY),
             )
         except Exception as err:
-            _LOGGER.exception("Error running task '%s'", task_name)
+            _LOGGER.exception("Error running task_id '%s'", task_id)
             raise SynologyTaskRunError from err
+
+    @staticmethod
+    def _check_compound_response(response: SynologyResponse) -> None:
+        """Raise SynologyDSMAPIError if a compound API response reported failure."""
+        data = response.get(DATA_KEY, {})
+        results = data.get("result", [])
+        if data.get("has_fail") or (
+            results and not results[0].get(DATA_SUCCESS_KEY, False)
+        ):
+            inner_err = results[0].get(DATA_ERROR_KEY, {}) if results else {}
+            error_code = inner_err.get(DATA_CODE_KEY, API_UNKNOWN)
+            _LOGGER.error("DSM compound run_task failed: %s", response)
+            error_message = f"Received compound error code: {error_code}"
+            raise SynologyDSMAPIError(error_message)
 
     def _sync_login(self) -> None:
         """Login to the DSM."""

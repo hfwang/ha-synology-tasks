@@ -6,7 +6,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from homeassistant.components.synology_dsm.const import DOMAIN as SYNOLOGY_DOMAIN
-from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError
 
 from .const import (
     CONF_COORDINATOR,
@@ -65,7 +65,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # Register services
     async def async_run_task_service(call: ServiceCall) -> None:
         """Run a task by name."""
-        await coordinator.api.run_task(call.data[SERVICE_DATA_TASK_NAME])
+        task_name = call.data[SERVICE_DATA_TASK_NAME]
+        tasks = coordinator.data or await coordinator.api.get_tasks()
+        task = next((t for t in tasks if t.name == task_name), None)
+        if task is None:
+            error_message = f"Synology task '{task_name}' not found"
+            raise HomeAssistantError(error_message)
+        await coordinator.api.run_task(task.id, task.real_owner)
 
     hass.services.async_register(
         DOMAIN,

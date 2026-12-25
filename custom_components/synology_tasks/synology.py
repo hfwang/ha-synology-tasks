@@ -68,6 +68,7 @@ class SynologyDSM:
         self._verify_ssl = dsm_entry.data.get("verify_ssl", True)
         self._username = dsm_entry.data.get("username")
         self._password = dsm_entry.data.get("password")
+        self._device_token = dsm_entry.data.get("device_token")
         self._url = f"{(ssl and PROTOCOL_HTTPS) or PROTOCOL_HTTP}://{host}:{port}{API_WEBAPI_ENDPOINT}"
 
         self._session = None
@@ -140,6 +141,8 @@ class SynologyDSM:
             "account": self._username,
             "passwd": self._password,
         }
+        if self._device_token:
+            params["device_id"] = self._device_token
 
         response = self._sync_request(params, is_login=True)
         data: SynologyAuthData = response.get(DATA_KEY, {})
